@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台灣吃到飽美食地圖</title>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        body { display: flex; height: 100vh; overflow: hidden; }
+        
+        /* 側邊篩選欄 */
+        #sidebar { width: 340px; background: #ffffff; border-right: 1px solid #e0e0e0; padding: 20px; overflow-y: auto; z-index: 1000; box-shadow: 2px 0 8px rgba(0,0,0,0.08); flex-shrink: 0; }
+        h1 { font-size: 20px; color: #222; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+        .filter-group { margin-bottom: 18px; border-bottom: 1px solid #f0f0f0; padding-bottom: 16px; }
+        .filter-title { font-size: 14px; font-weight: 700; color: #555; margin-bottom: 10px; display: block; }
+        
+        /* 輸入框 */
+        input[type="text"] { width: 100%; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; }
+        
+        /* 縣市多選按鈕樣式 */
+        .city-btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
+        .city-btn { padding: 5px 12px; font-size: 13px; border: 1px solid #ccc; border-radius: 16px; background: #f8f9fa; color: #333; cursor: pointer; transition: all 0.15s; user-select: none; }
+        .city-btn:hover { background: #e9ecef; }
+        .city-btn.active { background: #1565c0; color: #ffffff; border-color: #1565c0; font-weight: bold; }
+
+        /* 勾選框樣式 */
+        .checkbox-list { display: flex; flex-direction: column; gap: 8px; }
+        .checkbox-item { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; color: #333; }
+        .checkbox-item input { width: 16px; height: 16px; cursor: pointer; }
+        
+        /* 預算滑桿 */
+        .price-display { font-size: 15px; font-weight: bold; color: #e65100; margin-bottom: 6px; }
+        input[type="range"] { width: 100%; cursor: pointer; }
+
+        /* 圖例說明 */
+        .legend { font-size: 12px; color: #666; background: #f9f9f9; padding: 10px; border-radius: 6px; line-height: 1.6; }
+        .legend-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+        .color-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+
+        /* 地圖區塊 */
+        #map { flex: 1; height: 100%; }
+
+        /* 自訂地標圖示容器 */
+        .custom-marker { display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)); transition: transform 0.15s; }
+        .custom-marker:hover { transform: scale(1.2); z-index: 999 !important; }
+
+        /* 地圖彈出視窗樣式 */
+        .popup-title { font-size: 16px; font-weight: bold; color: #111; margin-bottom: 4px; }
+        .popup-badge { display: inline-block; padding: 2px 6px; font-size: 12px; border-radius: 4px; color: #fff; margin-right: 4px; margin-bottom: 6px; }
+        .popup-info { font-size: 13px; color: #444; line-height: 1.5; }
+        .popup-tags { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+        .tag-pill { background: #eee; color: #333; font-size: 11px; padding: 2px 6px; border-radius: 10px; }
+        .popup-link { display: inline-block; margin-top: 8px; color: #0066cc; text-decoration: none; font-weight: bold; font-size: 13px; }
+
+        /* 手機版適應 */
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            #sidebar { width: 100%; height: 45vh; border-right: none; border-bottom: 1px solid #ddd; }
+            #map { height: 55vh; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <h1>🍽️ 吃到飽探索地圖</h1>
+
+    <!-- 關鍵字搜尋 -->
+    <div class="filter-group">
+        <label class="filter-title">搜尋店名</label>
+        <input type="text" id="searchInput" placeholder="輸入餐廳名稱...">
+    </div>
+
+    <!-- 縣市篩選（多選按鈕） -->
+    <div class="filter-group">
+        <label class="filter-title">縣市地區（可多選，未選為全部）</label>
+        <div class="city-btn-group" id="cityBtnGroup"></div>
+    </div>
+
+    <!-- 料理類型（形狀） -->
+    <div class="filter-group">
+        <label class="filter-title">料理類型（標記形狀）</label>
+        <div class="checkbox-list" id="typeFilters">
+            <label class="checkbox-item"><input type="checkbox" value="飯店自助餐" checked> ● 飯店自助餐（圓形）</label>
+            <label class="checkbox-item"><input type="checkbox" value="燒肉" checked> ■ 燒肉吃到飽（方形）</label>
+            <label class="checkbox-item"><input type="checkbox" value="火鍋" checked> ▲ 火鍋吃到飽（三角形）</label>
+            <label class="checkbox-item"><input type="checkbox" value="日料" checked> ◆ 日料／壽司（菱形）</label>
+            <label class="checkbox-item"><input type="checkbox" value="甜點下午茶" checked> ★ 甜點／港點（星形）</label>
+        </div>
+    </div>
+
+    <!-- 最高預算滑桿 -->
+    <div class="filter-group">
+        <label class="filter-title">最高預算上限</label>
+        <div class="price-display">NT$ <span id="priceValue">3000</span> 以下</div>
+        <input type="range" id="priceFilter" min="300" max="3000" step="100" value="3000">
+    </div>
+
+    <!-- 特色標籤 -->
+    <div class="filter-group">
+        <label class="filter-title">必吃特色（需同時符合）</label>
+        <div class="checkbox-list" id="tagFilters">
+            <label class="checkbox-item"><input type="checkbox" value="生蠔"> 🦪 生蠔自由</label>
+            <label class="checkbox-item"><input type="checkbox" value="哈根達斯"> 🍨 哈根達斯</label>
+            <label class="checkbox-item"><input type="checkbox" value="和牛"> 🥩 和牛吃到飽</label>
+            <label class="checkbox-item"><input type="checkbox" value="壽星優惠"> 🎂 壽星優惠</label>
+            <label class="checkbox-item"><input type="checkbox" value="一人友善"> 👤 一人可食</label>
+        </div>
+    </div>
+
+    <!-- 顏色圖例 -->
+    <div class="legend">
+        <strong>價位顏色標示：</strong>
+        <div class="legend-row"><span class="color-dot" style="background:#2e7d32;"></span> $500 以下（平價高CP）</div>
+        <div class="legend-row"><span class="color-dot" style="background:#1565c0;"></span> $501 - $1,000（中價位）</div>
+        <div class="legend-row"><span class="color-dot" style="background:#ef6c00;"></span> $1,001 - $1,500（中高價位）</div>
+        <div class="legend-row"><span class="color-dot" style="background:#c62828;"></span> $1,501 以上（頂級盛宴）</div>
+    </div>
+
+    <!-- 符合條件的餐廳列表 -->
+    <div class="filter-group" style="margin-top: 16px; border-bottom: none;">
+        <label class="filter-title">符合條件的餐廳（<span id="resultCount">0</span> 家）</label>
+        <div id="restaurantList"></div>
+    </div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+    function initData() {
+
+        // ==========================================
+        // 1. 設定區：把你的 Google 試算表 CSV 網址貼在下方引號內
+        // ==========================================
+        const GOOGLE_SHEET_CSV_URL = ""; 
+
+        // 內建測試資料（當上方網址為空時自動啟用）
+        const SAMPLE_DATA = [
+            { name: "饗 A Joy", type: "飯店自助餐", price: 3280, city: "台北市", address: "台北市信義區信義路五段7號86樓", lat: 25.0339, lng: 121.5645, tags: "生蠔,哈根達斯,和牛", link: "https://google.com" },
+            { name: "漢來海港 敦化店", type: "飯店自助餐", price: 990, city: "台北市", address: "台北市大安區敦化南路一段246號6樓", lat: 25.0418, lng: 121.5488, tags: "生蠔,哈根達斯,壽星優惠", link: "https://google.com" },
+            { name: "熊一頂級燒肉", type: "燒肉", price: 698, city: "台北市", address: "台北市萬華區西寧南路155號2樓", lat: 25.0445, lng: 121.5065, tags: "哈根達斯,和牛,壽星優惠", link: "https://google.com" },
+            { name: "新馬辣經典麻辣鍋", type: "火鍋", price: 798, city: "台北市", address: "台北市中正區汀州路三段295號", lat: 25.0135, lng: 121.5352, tags: "哈根達斯,和牛,一人友善", link: "https://google.com" },
+            { name: "欣葉日本料理 館前店", type: "日料", price: 820, city: "台北市", address: "台北市中正區館前路12號6樓", lat: 25.0458, lng: 121.5148, tags: "壽星優惠,一人友善", link: "https://google.com" },
+            { name: "果然匯 明曜店", type: "甜點下午茶", price: 588, city: "台北市", address: "台北市大安區忠孝東路四段200號12樓", lat: 25.0413, lng: 121.5522, tags: "一人友善", link: "https://google.com" }
+        ];
+
+        // ==========================================
+        // 2. 初始化地圖
+        // ==========================================
+        const map = L.map('map').setView(new Array(25.038, 121.540), 13);
+    
+        // 使用台灣國土測繪中心（NLSC）通用版電子地圖（支援本機 file:// 直接開啟）
+        const twMapUrl = 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}';
+        L.tileLayer(twMapUrl, {
+            attribution: '&copy; 內政部國土測繪中心',
+            maxZoom: 19
+        }).addTo(map);
+
+        let allRestaurants = [];
+        let markerLayer = L.layerGroup().addTo(map);
+
+        // ==========================================
+        // 3. 決定標記顏色（依價位）與形狀（依料理類型）
+        // ==========================================
+        function getPriceColor(price) {
+            if (price <= 500) return '#2e7d32';
+            if (price <= 1000) return '#1565c0';
+            if (price <= 1500) return '#ef6c00';
+            return '#c62828';
+        }
+
+        function createCustomIcon(type, price) {
+            const color = getPriceColor(price);
+            let svgShape = '';
+            switch (type) {
+                case '飯店自助餐':
+                    svgShape = `<circle cx="16" cy="16" r="12" fill="${color}" stroke="#fff" stroke-width="2.5"/>`;
+                    break;
+                case '燒肉':
+                    svgShape = `<rect x="5" y="5" width="22" height="22" rx="3" fill="${color}" stroke="#fff" stroke-width="2.5"/>`;
+                    break;
+                case '火鍋':
+                    svgShape = `<polygon points="16,3 29,27 3,27" fill="${color}" stroke="#fff" stroke-width="2.5"/>`;
+                    break;
+                case '日料':
+                    svgShape = `<polygon points="16,2 30,16 16,30 2,16" fill="${color}" stroke="#fff" stroke-width="2.5"/>`;
+                    break;
+                default:
+                    svgShape = `<polygon points="16,2 20,11 30,12 22,19 25,29 16,24 7,29 10,19 2,12 12,11" fill="${color}" stroke="#fff" stroke-width="2"/>`;
+            }
+
+            return L.divIcon({
+                className: 'custom-marker',
+                html: `<svg width="32" height="32" viewBox="0 0 32 32">${svgShape}</svg>`,
+                iconSize: new Array(32, 32),
+                iconAnchor: new Array(16, 16),
+                popupAnchor: new Array(0, -16)
+            });
+        }
+
+        // ==========================================
+        // 4. 渲染地圖標記與側邊欄清單
+        // ==========================================
+        function renderMarkersAndList(data) {
+            markerLayer.clearLayers();
+            const listContainer = document.getElementById('restaurantList');
+            const countSpan = document.getElementById('resultCount');
+        
+            if (listContainer) listContainer.innerHTML = '';
+            if (countSpan) countSpan.textContent = data.length;
+
+            data.forEach(item => {
+                if (!item.lat || !item.lng) return;
+
+                const lat = parseFloat(item.lat);
+                const lng = parseFloat(item.lng);
+                const icon = createCustomIcon(item.type, item.price);
+                const marker = L.marker(new Array(lat, lng), { icon: icon });
+
+                const tagsHtml = item.tags ? item.tags.split(',').map(t => `<span class="tag-pill">#${t.trim()}</span>`).join('') : '';
+                const badgeColor = getPriceColor(item.price);
+
+                const popupContent = `
+                    <div class="popup-title">${item.name}</div>
+                    <span class="popup-badge" style="background:${badgeColor}">NT$ ${item.price} 起</span>
+                    <span class="popup-badge" style="background:#555">${item.type}</span>
+                    <div class="popup-info">📍 ${item.address}</div>
+                    <div class="popup-tags">${tagsHtml}</div>
+                    ${item.link ? `<a class="popup-link" href="${item.link}" target="_blank">查看食記 / 訂位 ➔</a>` : ''}
+                `;
+
+                marker.bindPopup(popupContent);
+                markerLayer.addLayer(marker);
+
+            // 建立側邊欄清單卡片
+                if (listContainer) {
+                    const card = document.createElement('div');
+                    card.style.cssText = 'padding: 10px; border: 1px solid #eee; border-radius: 6px; margin-bottom: 8px; cursor: pointer; background: #fff; transition: background 0.15s;';
+                    card.onmouseover = () => card.style.background = '#f5f9ff';
+                    card.onmouseout = () => card.style.background = '#fff';
+                
+                    card.innerHTML = `
+                        <div style="font-weight: bold; font-size: 14px; color: #222; margin-bottom: 4px;">${item.name}</div>
+                        <div style="font-size: 12px; color: #666;">
+                            <span style="color: ${badgeColor}; font-weight: bold;">$${item.price}</span> · ${item.type} · ${item.city}
+                        </div>
+                    `;
+
+                // 點擊列表卡片時，地圖飛往該位置並打開資訊視窗
+                    card.addEventListener('click', () => {
+                        map.flyTo(new Array(lat, lng), 16, { duration: 0.8 });
+                        marker.openPopup();
+                    });
+
+                    listContainer.appendChild(card);
+                }
+            });
+        }
+
+        // ==========================================
+        // 5. 篩選邏輯（支援縣市按鈕多選）
+        // ==========================================
+        function applyFilters() {
+            const keyword = document.getElementById('searchInput').value.toLowerCase();
+            const maxPrice = parseInt(document.getElementById('priceFilter').value);
+
+            // 取得所有被點亮（active）的縣市按鈕
+            const selectedCities = Array.from(document.querySelectorAll('#cityBtnGroup .city-btn.active')).map(btn => btn.dataset.city);
+            const checkedTypes = Array.from(document.querySelectorAll('#typeFilters input:checked')).map(cb => cb.value);
+            const checkedTags = Array.from(document.querySelectorAll('#tagFilters input:checked')).map(cb => cb.value);
+
+            const filtered = allRestaurants.filter(item => {
+                if (keyword && !item.name.toLowerCase().includes(keyword)) return false;
+                // 若有選擇縣市，則餐廳必須屬於其中之一；若都沒選則顯示全部
+                if (selectedCities.length > 0 && !selectedCities.includes(item.city)) return false;
+                if (!checkedTypes.includes(item.type)) return false;
+                if (parseInt(item.price) > maxPrice) return false;
+                if (checkedTags.length > 0) {
+                    const itemTags = item.tags || '';
+                    const hasAllTags = checkedTags.every(tag => itemTags.includes(tag));
+                    if (!hasAllTags) return false;
+                }
+                return true;
+            });
+
+            renderMarkersAndList(filtered);
+        }
+
+        // 自動生成縣市多選按鈕
+        function populateCityDropdown(data) {
+            const cities = [...new Set(data.map(item => item.city).filter(Boolean))];
+            const container = document.getElementById('cityBtnGroup');
+            container.innerHTML = '';
+
+            cities.forEach(city => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'city-btn';
+                btn.textContent = city;
+                btn.dataset.city = city;
+
+            // 點擊時切換選取狀態並重新篩選
+                btn.addEventListener('click', () => {
+                    btn.classList.toggle('active');
+                    applyFilters();
+                });
+
+                container.appendChild(btn);
+            });
+        }
+
+        // 綁定所有篩選器事件
+        document.getElementById('searchInput').addEventListener('input', applyFilters);
+        document.getElementById('priceFilter').addEventListener('input', (e) => {
+            document.getElementById('priceValue').textContent = e.target.value;
+            applyFilters();
+        });
+        document.querySelectorAll('#typeFilters input, #tagFilters input').forEach(cb => {
+            cb.addEventListener('change', applyFilters);
+        });
+
+        // ==========================================
+        // 6. 載入資料
+        // ==========================================
+        if (GOOGLE_SHEET_CSV_URL) {
+            Papa.parse(GOOGLE_SHEET_CSV_URL, {
+                download: true,
+                header: true,
+                complete: function(results) {
+                    allRestaurants = results.data.filter(row => row.name && row.lat && row.lng);
+                    populateCityDropdown(allRestaurants);
+                    applyFilters();
+                }
+            });
+        } else {
+            allRestaurants = SAMPLE_DATA;
+            populateCityDropdown(allRestaurants);
+            applyFilters();
+        }
+    }
+
+    initData();
+</script>
+</body>
+</html>
