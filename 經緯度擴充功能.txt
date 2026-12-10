@@ -1,0 +1,23 @@
+function autoGeocode() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  const data = sheet.getDataRange().getValues();
+  
+  // 從第 2 列開始讀取（跳過第 1 列標題）
+  // 欄位對應：E欄(index 4)是address，F欄(index 5)是lat，G欄(index 6)是lng
+  for (let i = 1; i < data.length; i++) {
+    const address = data[i][4]; 
+    const lat = data[i][5];
+    const lng = data[i][6];
+    
+    // 如果有填地址，且經緯度還是空的，就自動查詢並填入
+    if (address && (!lat || !lng)) {
+      const response = Maps.newGeocoder().setRegion('tw').geocode(address);
+      if (response.status === 'OK' && response.results.length > 0) {
+        const location = response.results[0].geometry.location;
+        sheet.getRange(i + 1, 6).setValue(location.lat); // 寫入 F 欄 (lat)
+        sheet.getRange(i + 1, 7).setValue(location.lng); // 寫入 G 欄 (lng)
+      }
+      Utilities.sleep(200); // 稍微停頓避免請求過快
+    }
+  }
+}
